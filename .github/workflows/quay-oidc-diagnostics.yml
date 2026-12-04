@@ -1,0 +1,63 @@
+name: Diagnose Quay OIDC
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  exchange:
+    if: github.repository == 'podman-container-tools/podman-machine-os' && github.ref == 'refs/heads/main'
+    name: Exchange with audience ${{ matrix.audience }}
+    runs-on: cncf-ubuntu-16-64-x86
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        audience: [default, quay]
+    environment:
+      name: quay
+      deployment: false
+    permissions:
+      id-token: write
+    container:
+      image: ghcr.io/podman-container-tools/podman-machine-os-ci:20261006t125107z@sha256:bb129c520d0148f363af50c07354d832d3268a60e2ee24f12dba40edbd0d0012
+    steps:
+      - name: Verify the release robot and exchange an OIDC token
+        shell: bash
+        env:
+          QUAY_USER: ${{ secrets.QUAY_USER }}
+          REQUESTED_AUDIENCE: ${{ matrix.audience }}
+        run: |
+          if [[ -z "$QUAY_USER" ]]; then
+            echo '::error::QUAY_USER is unset for the quay environment.'
+            exit 1
+          fi
+          if [[ "$QUAY_USER" != podman+podman_machine_os ]]; then
+            echo '::error::QUAY_USER does not select podman+podman_machine_os.'
+            exit 1
+          fi
+          echo 'QUAY_USER selects the expected robot.'
+
+          request_url=$ACTIONS_ID_TOKEN_REQUEST_URL
+          if [[ "$REQUESTED_AUDIENCE" == quay ]]; then
+            request_url+="&audience=quay"
+          fi
+          oidc=$(curl -sSf --max-time 30 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$request_url" | jq -er '.value | strings | select(length > 0)')
+          echo "::add-mask::$oidc"
+          jq -Rce 'split(".")[1] | gsub("-"; "+") | gsub("_"; "/") | @base64d | fromjson |
+            {iss, sub, aud}' <<<"$oidc"
+
+          response=$(mktemp)
+          trap 'rm -f "$response"' EXIT
+          status=$(curl -sS --max-time 30 --output "$response" --write-out '%{http_code}' \
+            --user "$QUAY_USER:$oidc" https://quay.io/oauth2/federation/robot/token)
+          echo "Quay responded with HTTP $status"
+          if [[ "$status" != 200 ]]; then
+            jq -c '{message, error, error_description} | with_entries(select(.value | type == "string"))' \
+              "$response" || echo 'Quay returned a response that could not be parsed as JSON.'
+            exit 1
+          fi
+          jq -e '.token | type == "string" and length > 0' "$response" >/dev/null
+          echo 'Quay issued a robot token.'
