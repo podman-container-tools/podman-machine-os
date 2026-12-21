@@ -1,14 +1,9 @@
 #!/bin/bash
 # Publish local outdir/ artifacts to the registry (manifest + disk zsts).
 #
-# Usage (CoreOS):
+# Usage:
 #   REPO=quay.io/<you> ./build.sh
 #   REPO=quay.io/<you> ./push.sh
-#
-# Usage (bootc):
-#   REPO=quay.io/<you> ./build_bootc.sh
-#   REPO=quay.io/<you> ./push.sh
-#   (build_bootc writes outdir/.bootc-build; BUILD_BOOTC=1 also works)
 #
 # Requires: podman login to $REPO (or QUAY_USER / QUAY_PASSWORD).
 # Only loads artifacts that exist in OUTDIR (single-arch local builds OK).

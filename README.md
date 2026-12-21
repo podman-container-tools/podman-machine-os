@@ -7,20 +7,17 @@ This repo is for building the disk images for podman machine.
 Note this repo use git submodules. You must either clone the repo with `--recurse-submodules` or
 run `git submodule update --init`
 
-`./build.sh` — Fedora CoreOS VM disks + WSL.
-
-Bootc (parallel path, applehv/qemu/hyperv via BIB; no WSL): `./build_bootc.sh`.
+`./build.sh` — Fedora bootc VM disks (applehv/qemu/hyperv via bootc-image-builder) + WSL in parallel.
 
 ### Requirements:
 
 - Only runs on Linux as root
 - `curl`
 - `podman` (rootful)
-- `rpm-ostree`
+- `skopeo`
+- `qemu-img` (hyperv vhdx)
 - `zstd`
-- `SELinux` in permissive mode?
-- `osbuild`, `osbuild-tools`, `osbuild-ostree`, `jq`, `xfsprogs`, `e2fsprogs`
-  (custom-coreos-disk-image.sh reqs)
+- Privileged build: fuse + caps (Fedora bootc `build-rootfs`)
 - `koji` (only if building podman from a PR)
 
 Environment variables that affect the build:
@@ -28,6 +25,7 @@ Environment variables that affect the build:
 - `OUTDIR`: folder where the images are generated. The default is `./outdir`.
 - `REPO`: container registry repository used when tagging the image. The default
   is `quay.io/podman`.
+- `BOOTC_FEDORA` / `BOOTC_BASE_IMAGE`: Fedora bootc base (default `45` / `quay.io/fedora/fedora-bootc:45`).
 
 Some environment variables are set in `podman-rpm-info-vars.sh`:
 

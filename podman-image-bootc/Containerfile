@@ -1,5 +1,5 @@
 # machine-os-bootc: Fedora bootc minimal content set plus Machine layers.
-# Privileged build (see build_bootc.sh): --cap-add=all --device /dev/fuse
+# Privileged build (see build.sh): --cap-add=all --device /dev/fuse
 # Docs: https://docs.fedoraproject.org/en-US/bootc/building-from-scratch/
 #
 # No rpm-ostree rechunk (Konflux/buildah-compatible). Ignition initrd comes from
@@ -149,17 +149,17 @@ RUN set -eux; \
       sed 's/\(:[^C:]*\)$/\1PC/' "$x" > "/etc/binfmt.d/$(basename "$x")"; \
     done
 
-# Guest identity (Podman checks VARIANT_ID; must match the podman patch, not OCI_NAME).
+# Guest identity (Podman checks VARIANT_ID=podman-machine-os; not OCI_NAME).
 RUN set -eux; \
     if grep -q '^VARIANT=' /usr/lib/os-release; then \
-      sed -i 's/^VARIANT=.*/VARIANT="Podman Machine OS Bootc"/g' /usr/lib/os-release; \
+      sed -i 's/^VARIANT=.*/VARIANT="Podman Machine OS"/g' /usr/lib/os-release; \
     else \
-      echo 'VARIANT="Podman Machine OS Bootc"' >> /usr/lib/os-release; \
+      echo 'VARIANT="Podman Machine OS"' >> /usr/lib/os-release; \
     fi; \
     if grep -q '^VARIANT_ID=' /usr/lib/os-release; then \
-      sed -i 's/^VARIANT_ID=.*/VARIANT_ID=podman-machine-os-bootc/g' /usr/lib/os-release; \
+      sed -i 's/^VARIANT_ID=.*/VARIANT_ID=podman-machine-os/g' /usr/lib/os-release; \
     else \
-      echo 'VARIANT_ID=podman-machine-os-bootc' >> /usr/lib/os-release; \
+      echo 'VARIANT_ID=podman-machine-os' >> /usr/lib/os-release; \
     fi
 
 # Install qemu-guest-agent vsock SELinux module.

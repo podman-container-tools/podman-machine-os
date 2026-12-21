@@ -11,14 +11,14 @@ declare -A ARCH_TO_IMAGE_ARCH=(
 )
 
 # Map architectures to their supported disk image platforms
-# Note: WSL is built separately (not via custom-coreos-disk-images)
+# Note: WSL is built separately (not via bootc-image-builder)
 # applehv is only supported on Apple Silicon Macs (aarch64)
 declare -A ARCH_TO_PLATFORMS=(
     ["x86_64"]="hyperv qemu wsl"
     ["aarch64"]="applehv hyperv qemu wsl"
 )
 
-# Platforms that are built via custom-coreos-disk-images (excludes WSL)
+# VM platforms built via bootc-image-builder (excludes WSL)
 declare -A ARCH_TO_COREOS_PLATFORMS=(
     ["x86_64"]="hyperv qemu"
     ["aarch64"]="applehv hyperv qemu"
@@ -70,34 +70,14 @@ export SRCDIR="${TMT_TREE:-${GITHUB_WORKSPACE:-..}}"
 export OUTDIR="${OUTDIR:-${TMT_TEST_DATA:-$(git rev-parse --show-toplevel)/outdir}}"
 
 REPO="${REPO:-quay.io/podman}"
-# build_bootc.sh sets BUILD_BOOTC=1 and writes outdir/.bootc-build.
-# ./push.sh can omit BUILD_BOOTC when that stamp is present.
-BUILD_BOOTC="${BUILD_BOOTC:-0}"
-if [[ "$BUILD_BOOTC" != "1" && -f "${OUTDIR}/.bootc-build" ]]; then
-  BUILD_BOOTC=1
-fi
-if [[ "$BUILD_BOOTC" == "1" ]]; then
-  OCI_NAME="machine-os-bootc"
-else
-  OCI_NAME="machine-os"
-fi
+OCI_NAME="machine-os"
 # Image version is only x.y so we trim of the .z part here
 OCI_VERSION="${PODMAN_VERSION%.*}"
 FULL_IMAGE_NAME="${REPO}/${OCI_NAME}:${OCI_VERSION}"
 
 export FULL_IMAGE_NAME_ARCH="$FULL_IMAGE_NAME-${ARCH_TO_IMAGE_ARCH[$CPU_ARCH]}"
-export BUILD_BOOTC
 
-# For released images we want the stable stream but for early testing in CI let's use the next stream.
-FCOS_STREAM="${FCOS_STREAM:-stable}"
-if [[ "$GITHUB_REF_NAME" == "main" || "$GITHUB_BASE_REF" == "main" ]]; then
-  FCOS_STREAM="next"
-fi
-
-FCOS_BASE_IMAGE="quay.io/fedora/fedora-coreos:$FCOS_STREAM"
-export FCOS_BASE_IMAGE
-
-# Used by build_bootc.sh (pin major; override with BOOTC_FEDORA=N).
+# Fedora bootc base (pin major; override with BOOTC_FEDORA=N).
 BOOTC_FEDORA="${BOOTC_FEDORA:-45}"
 BOOTC_BASE_IMAGE="${BOOTC_BASE_IMAGE:-quay.io/fedora/fedora-bootc:${BOOTC_FEDORA}}"
 export BOOTC_BASE_IMAGE
