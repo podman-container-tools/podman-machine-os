@@ -33,7 +33,7 @@ rm -f "${OUTDIR}/.bootc-build"
 (
     tarfile="${OUTDIR}/$DISK_IMAGE_NAME.$CPU_ARCH.wsl.tar"
     podman build --output type=tar,dest="$tarfile" \
-    -f podman-image/Containerfile.WSL "${PWD}"/podman-image \
+    -f podman-image-wsl/Containerfile "${PWD}"/podman-image-wsl \
     --build-arg PODMAN_PR_NUM="${PODMAN_PR_NUM}" \
     --build-arg NETAVARK_PR_NUM="${NETAVARK_PR_NUM}" \
     --build-arg AARDVARK_DNS_PR_NUM="${AARDVARK_DNS_PR_NUM}" \
@@ -67,7 +67,7 @@ echo "Transforming OCI image into disk images via bootc-image-builder"
 BIB_OUT="$(mkdir -p "${OUTDIR}/bib" && cd "${OUTDIR}/bib" && pwd)"
 CONTAINERS_STORAGE="${CONTAINERS_STORAGE:-/var/lib/containers/storage}"
 
-for hypervisor in ${ARCH_TO_COREOS_PLATFORMS[$CPU_ARCH]}; do
+for hypervisor in ${ARCH_TO_VM_PLATFORMS[$CPU_ARCH]}; do
     bib_type="${PLATFORM_TO_BIB_TYPE[$hypervisor]}"
     config="${BOOTC_CTX}/bib/${hypervisor}.toml"
     echo "Building ${hypervisor} (${bib_type}) with ${config}"

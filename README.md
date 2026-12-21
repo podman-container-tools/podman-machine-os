@@ -4,9 +4,6 @@ This repo is for building the disk images for podman machine.
 
 ## Building the image
 
-Note this repo use git submodules. You must either clone the repo with `--recurse-submodules` or
-run `git submodule update --init`
-
 `./build.sh` — Fedora bootc VM disks (applehv/qemu/hyperv via bootc-image-builder) + WSL in parallel.
 
 ### Requirements:

@@ -19,7 +19,7 @@ declare -A ARCH_TO_PLATFORMS=(
 )
 
 # VM platforms built via bootc-image-builder (excludes WSL)
-declare -A ARCH_TO_COREOS_PLATFORMS=(
+declare -A ARCH_TO_VM_PLATFORMS=(
     ["x86_64"]="hyperv qemu"
     ["aarch64"]="applehv hyperv qemu"
 )

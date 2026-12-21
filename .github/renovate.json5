@@ -44,13 +44,23 @@ and/or use the pre-commit hook: https://github.com/renovatebot/pre-commit-hooks
       "depNameTemplate": "podman-container-tools/podman",
       "datasourceTemplate": "github-releases",
       "versioningTemplate": "semver-coerced",
+    },
+    // Default Fedora major for quay.io/fedora/fedora-bootc (BOOTC_FEDORA in util.sh).
+    // Major bumps need a human review; do not auto-merge.
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^util\\.sh$/",
+      ],
+      "matchStrings": [
+        "BOOTC_FEDORA=\"\\$\\{BOOTC_FEDORA:-(?<currentValue>\\d+)\\}\""
+      ],
+      "depNameTemplate": "quay.io/fedora/fedora-bootc",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker",
+      "extractVersionTemplate": "^(?<version>\\d+)$",
     }
   ],
 
-  "addLabels": ["release-note-none"],
-
-  /* update the custom-coreos-disk-images submodule */
-  "git-submodules": {
-    "enabled": true
-  }
+  "addLabels": ["release-note-none"]
 }
