@@ -1,0 +1,172 @@
+# machine-os-bootc: Fedora bootc minimal content set plus Machine layers.
+# Privileged build (see build_bootc.sh): --cap-add=all --device /dev/fuse
+# Docs: https://docs.fedoraproject.org/en-US/bootc/building-from-scratch/
+#
+# No rpm-ostree rechunk (Konflux/buildah-compatible). Ignition initrd comes from
+# the dracut drop-in and regen below.
+ARG BOOTC_BASE_IMAGE=${BOOTC_BASE_IMAGE}
+
+# Minimal rootfs via bootc-base-imagectl (from the standard fedora-bootc image).
+FROM ${BOOTC_BASE_IMAGE} AS minimal-builder
+RUN /usr/libexec/bootc-base-imagectl build-rootfs --manifest=minimal /target-rootfs
+
+# Compile SELinux module against the same Fedora major as the guest.
+FROM ${BOOTC_BASE_IMAGE} AS qemu_guest_agent_vsock_selinux
+COPY qemu_guest_agent_vsock.te /qemu_guest_agent_vsock.te
+RUN dnf install -y checkpolicy policycoreutils && dnf clean all && \
+    checkmodule -M -m -o /qemu_guest_agent_vsock.mod /qemu_guest_agent_vsock.te && \
+    semodule_package -o /qemu_guest_agent_vsock.pp -m /qemu_guest_agent_vsock.mod
+
+# Final image
+FROM scratch
+COPY --from=minimal-builder /target-rootfs/ /
+LABEL containers.bootc=1
+LABEL ostree.bootable=1
+CMD ["/sbin/init"]
+
+ARG PODMAN_PR_NUM=${PODMAN_PR_NUM}
+ARG NETAVARK_PR_NUM=${NETAVARK_PR_NUM}
+ARG AARDVARK_DNS_PR_NUM=${AARDVARK_DNS_PR_NUM}
+ENV PODMAN_PR_NUM=${PODMAN_PR_NUM} \
+    NETAVARK_PR_NUM=${NETAVARK_PR_NUM} \
+    AARDVARK_DNS_PR_NUM=${AARDVARK_DNS_PR_NUM} \
+    DNF_OPTS="--setopt=install_weak_deps=false --nodocs"
+
+# Static Machine drop-ins from rootfs/
+COPY rootfs/etc/ /etc/
+COPY rootfs/usr/ /usr/
+RUN chmod 440 /etc/sudoers.d/wheel-nopasswd && \
+    chmod 755 /usr/local/bin/rosetta-activation.sh && \
+    chmod 744 /etc/subuid /etc/subgid && \
+    mkdir -p /usr/lib/systemd/system/local-fs.target.wants && \
+    ln -sfn ../boot.mount /usr/lib/systemd/system/local-fs.target.wants/boot.mount
+
+# Base OS + Machine extras (Ignition, ansible, vsock, foreign-arch qemu).
+# Arch qemu-user-static-* only, not meta qemu-user-static (pulls every arch).
+# ignition-edge is enough for thin Machine Ignition (no ostree disk rewrite).
+# TODO: when Fedora ships ignition-integration (Ignition >= 2.29), evaluate swap/add.
+# https://coreos.github.io/ignition/ignition-integration/
+RUN set -eux; \
+    case "$(uname -m)" in \
+      aarch64|arm64) QEMU_PKGS='qemu-user-static-x86' ;; \
+      x86_64|amd64)  QEMU_PKGS='qemu-user-static-aarch64' ;; \
+      *)             QEMU_PKGS='qemu-user-static-aarch64 qemu-user-static-x86' ;; \
+    esac; \
+    dnf -y ${DNF_OPTS} install $QEMU_PKGS \
+        NetworkManager chrony openssh-server openssh-clients \
+        iproute procps-ng sudo hostname less tar xz gzip which \
+        shadow-utils passwd policycoreutils device-mapper \
+        gvisor-tap-vsock-gvforwarder git-core git-lfs python3 ansible-core \
+        qemu-guest-agent ignition ignition-grub ignition-edge socat skopeo \
+        subscription-manager
+
+# Podman stack: podman-next COPR by default, or a PR build when PODMAN_PR_NUM is set
+# (host -v rpms:/var/tmp/rpms plus packit COPR / koji sidetags).
+# Optional NETAVARK_PR_NUM / AARDVARK_DNS_PR_NUM sideload from packit PR COPRs.
+RUN set -eux; \
+    if [ -z "${PODMAN_PR_NUM}" ]; then \
+      curl --fail -o /etc/yum.repos.d/rhcontainerbot-podman-next-fedora.repo \
+        https://copr.fedorainfracloud.org/coprs/rhcontainerbot/podman-next/repo/fedora-rawhide/rhcontainerbot-podman-next-fedora-rawhide.repo; \
+      curl --fail -o /etc/pki/rpm-gpg/rhcontainerbot-podman-next-fedora.gpg \
+        https://download.copr.fedorainfracloud.org/results/rhcontainerbot/podman-next/pubkey.gpg; \
+      dnf -y ${DNF_OPTS} install \
+        aardvark-dns crun netavark podman containers-common containers-common-extra; \
+    else \
+      shopt -s nullglob; \
+      FILE=(/var/tmp/rpms/*.rpm); \
+      if [ ${#FILE[@]} -gt 0 ]; then \
+        dnf update -y --best --allowerasing --setopt=install_weak_deps=false "${FILE[@]}"; \
+      fi; \
+      curl --fail -o /etc/yum.repos.d/podman-release-copr.repo \
+        https://copr.fedorainfracloud.org/coprs/packit/podman-container-tools-podman-${PODMAN_PR_NUM}/repo/fedora-rawhide/packit-podman-container-tools-podman-${PODMAN_PR_NUM}-fedora-rawhide.repo; \
+      curl --fail -o /etc/pki/rpm-gpg/podman-release-copr.gpg \
+        https://download.copr.fedorainfracloud.org/results/packit/podman-container-tools-podman-${PODMAN_PR_NUM}/pubkey.gpg; \
+      dnf install --from-repo=copr:copr.fedorainfracloud.org:packit:podman-container-tools-podman-${PODMAN_PR_NUM} \
+        --best -y --setopt=install_weak_deps=false podman; \
+    fi; \
+    if [ -n "${NETAVARK_PR_NUM}" ]; then \
+      curl --fail -o /etc/yum.repos.d/netavark-release-copr.repo \
+        https://copr.fedorainfracloud.org/coprs/packit/containers-netavark-${NETAVARK_PR_NUM}/repo/fedora-rawhide/packit-containers-netavark-${NETAVARK_PR_NUM}-fedora-rawhide.repo; \
+      curl --fail -o /etc/pki/rpm-gpg/netavark-release-copr.gpg \
+        https://download.copr.fedorainfracloud.org/results/packit/containers-netavark-${NETAVARK_PR_NUM}/pubkey.gpg; \
+      dnf -y ${DNF_OPTS} install \
+        --from-repo=copr:copr.fedorainfracloud.org:packit:containers-netavark-${NETAVARK_PR_NUM} \
+        netavark; \
+    fi; \
+    if [ -n "${AARDVARK_DNS_PR_NUM}" ]; then \
+      curl --fail -o /etc/yum.repos.d/aardvark-dns-release-copr.repo \
+        https://copr.fedorainfracloud.org/coprs/packit/containers-aardvark-dns-${AARDVARK_DNS_PR_NUM}/repo/fedora-rawhide/packit-containers-aardvark-dns-${AARDVARK_DNS_PR_NUM}-fedora-rawhide.repo; \
+      curl --fail -o /etc/pki/rpm-gpg/aardvark-dns-release-copr.gpg \
+        https://download.copr.fedorainfracloud.org/results/packit/containers-aardvark-dns-${AARDVARK_DNS_PR_NUM}/pubkey.gpg; \
+      dnf -y ${DNF_OPTS} install \
+        --from-repo=copr:copr.fedorainfracloud.org:packit:containers-aardvark-dns-${AARDVARK_DNS_PR_NUM} \
+        aardvark-dns; \
+    fi
+
+# Opt out of systemd-resolved (NetworkManager owns resolv.conf).
+# Same rationale as WSL: https://github.com/containers/podman-machine-os/issues/18
+RUN --network=none rm -vf /etc/resolv.conf && rpm -e systemd-resolved
+
+# Apply 00-podman-machine.preset. BIB writes a real machine-id so first-boot
+# presets never run; bake the .wants/ links at image build.
+# rhsmcertd stays installed (LoadState=loaded) but disabled; enable fails without entitlements.
+RUN systemctl preset \
+      NetworkManager.service chronyd.service sshd.service \
+      sshd-keygen.target \
+      sshd-keygen@rsa.service sshd-keygen@ecdsa.service sshd-keygen@ed25519.service \
+      qemu-guest-agent.service podman.socket \
+      podman-machine-ignition-firstboot-complete.service \
+      rosetta-activation.service \
+      rhsmcertd.service
+
+# Mask bootloader-update: bootupd refreshes GRUB/shim after upgrades (useful on
+# bare metal); Machine VMs are short-lived and the unit fails under BIB disks.
+RUN systemctl mask bootloader-update.service
+
+# Put Ignition + qemu (virtio_console for ready.service /dev/vport1p1) in the initrd.
+# Dracut drop-in: rootfs/usr/lib/dracut/dracut.conf.d/50-podman-machine-qemu.conf
+RUN set -eux; \
+    kver=$(ls /usr/lib/modules | head -n1); \
+    DRACUT_NO_XATTR=1 dracut -vf "/usr/lib/modules/${kver}/initramfs.img" "$kver"
+
+# Ostree home layout; no baked Machine user (Ignition create-home).
+RUN set -eux; \
+    mkdir -p /etc/skel/.config/containers /etc/skel/.config/systemd/user; \
+    ln -sfn var/home /home; \
+    sed -i 's|^HOME=.*|HOME=/var/home|' /etc/default/useradd; \
+    genhomedircon
+
+# Drop RPM docker.sock helpers: fixed sock path / DOCKER_HOST fight Machine.
+# Ignition writes the per-VM docker.sock path (rootful vs rootless, UID).
+RUN rm -f /etc/tmpfiles.d/podman-docker.conf /etc/profile.d/docker-host.sh
+
+# binfmt: copy qemu entries into /etc with PC flags (package set already
+# limits to foreign-arch only; Rosetta may replace qemu-x86_64 at boot).
+RUN set -eux; \
+    mkdir -p /etc/binfmt.d; \
+    for x in /usr/lib/binfmt.d/*.conf; do \
+      [ -f "$x" ] || continue; \
+      sed 's/\(:[^C:]*\)$/\1PC/' "$x" > "/etc/binfmt.d/$(basename "$x")"; \
+    done
+
+# Guest identity (Podman checks VARIANT_ID; must match the podman patch, not OCI_NAME).
+RUN set -eux; \
+    if grep -q '^VARIANT=' /usr/lib/os-release; then \
+      sed -i 's/^VARIANT=.*/VARIANT="Podman Machine OS Bootc"/g' /usr/lib/os-release; \
+    else \
+      echo 'VARIANT="Podman Machine OS Bootc"' >> /usr/lib/os-release; \
+    fi; \
+    if grep -q '^VARIANT_ID=' /usr/lib/os-release; then \
+      sed -i 's/^VARIANT_ID=.*/VARIANT_ID=podman-machine-os-bootc/g' /usr/lib/os-release; \
+    else \
+      echo 'VARIANT_ID=podman-machine-os-bootc' >> /usr/lib/os-release; \
+    fi
+
+# Install qemu-guest-agent vsock SELinux module.
+COPY --from=qemu_guest_agent_vsock_selinux /qemu_guest_agent_vsock.pp /tmp/qemu_guest_agent_vsock.pp
+RUN semodule -i /tmp/qemu_guest_agent_vsock.pp && rm -f /tmp/qemu_guest_agent_vsock.pp
+
+RUN dnf -y clean all && \
+    rm -rf /var/cache/* /var/lib/dnf /var/log/dnf* /var/log/hawkey* \
+      /usr/share/man /run/dnf /tmp/* 2>/dev/null || true && \
+    bootc container lint || true

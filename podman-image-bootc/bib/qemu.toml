@@ -1,0 +1,9 @@
+# bootc-image-builder: firstboot stamp; $ignition_firstboot expands only when stamp exists.
+# Do not put a durable ignition.firstboot karg here (breaks day-2 / bootc switch).
+# Consoles: x86 uses ttyS0/tty0; aarch64 uses ttyAMA0. List all so one image.toml
+# works for both ARCH_TO_VM_PLATFORMS qemu builds.
+[customizations.kernel]
+append = "$ignition_firstboot ignition.platform.id=qemu systemd.gpt_auto=0 rd.neednet=1 ostree.prepare-root.composefs=0 systemd.setenv=IGNITION_ARGS=--log-to-stdout console=tty0 console=ttyS0 console=ttyAMA0"
+
+[customizations.ignition.firstboot]
+empty = true

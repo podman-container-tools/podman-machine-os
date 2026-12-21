@@ -1,8 +1,11 @@
 #!/bin/bash
+# Build machine-os (Fedora CoreOS + WSL).
+# Bootc: use ./build_bootc.sh instead.
 
 set -exo pipefail
 
 source ./util.sh
+source ./fetch-pr-rpms.sh
 
 echo "Preparing to build ${FULL_IMAGE_NAME}"
 
@@ -19,42 +22,13 @@ esac
 FEDORA_VERSION="f"$(podman run --cgroups=disabled --rm "$FCOS_BASE_IMAGE" rpm --eval '%{?fedora}')
 export FEDORA_VERSION
 
-mkdir -p ./rpms
-
-# Don't fail if koji download-build can't find any rpms
-set +e
-if [[ ${PODMAN_PR_NUM} != "" ]]; then
-    pushd ./rpms
-    for pkg in container-selinux crun;
-    do
-        for tag in "${FEDORA_VERSION}"-updates-candidate "${FEDORA_VERSION}"-updates-testing "${FEDORA_VERSION}"-updates-testing-pending;
-        do
-            koji download-build --latestfrom="$tag" -a "$(arch)" -a noarch "$pkg"
-            if [[ $? -eq 1 ]]; then
-                echo "Continuing..."
-                continue
-            fi
-        done
-    done
-    for pkg in aardvark-dns containers-common netavark;
-    do
-        for tag in $(koji list-sidetags --user=packit | grep "${FEDORA_VERSION}")
-        do
-            koji download-build --latestfrom="$tag" -a "$(arch)" -a noarch "$pkg"
-            if [[ $? -eq 1 ]]; then
-                echo "Continuing..."
-                continue
-            fi
-        done
-    done
-    rm -f crun-krun*.rpm crun-wasm*.rpm
-    popd
-fi
-set -e
+fetch_pr_rpms
 
 ZSTD_CMD="zstd --rm -T0 -14"
 WSL_LOG=$(mktemp)
 mkdir -p "$OUTDIR"
+# Clear bootc stamp so a later ./push.sh targets machine-os, not machine-os-bootc.
+rm -f "${OUTDIR}/.bootc-build"
 
 # Spawn a subshell so we can run the WSL build in parallel as well.
 (

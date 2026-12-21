@@ -1,0 +1,8 @@
+# bootc-image-builder: firstboot stamp; $ignition_firstboot expands only when stamp exists.
+# Do not put a durable ignition.firstboot karg here (breaks day-2 / bootc switch).
+# Hyper-V serial console is typically ttyS0 (early printk / emergency shell).
+[customizations.kernel]
+append = "$ignition_firstboot ignition.platform.id=hyperv systemd.gpt_auto=0 rd.neednet=1 ostree.prepare-root.composefs=0 systemd.setenv=IGNITION_ARGS=--log-to-stdout console=tty0 console=ttyS0"
+
+[customizations.ignition.firstboot]
+empty = true

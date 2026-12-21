@@ -1,0 +1,16 @@
+# systemd presets: first match wins, so this file is named 00- to take priority.
+# BIB writes a real machine-id, so first-boot presetting never runs;
+# the Containerfile applies these with `systemctl preset` at image build time.
+enable NetworkManager.service
+enable chronyd.service
+enable sshd.service
+enable sshd-keygen.target
+enable sshd-keygen@rsa.service
+enable sshd-keygen@ecdsa.service
+enable sshd-keygen@ed25519.service
+enable qemu-guest-agent.service
+enable podman.socket
+enable podman-machine-ignition-firstboot-complete.service
+enable rosetta-activation.service
+# Package present for LoadState=loaded; do not start (fails without RHEL entitlements).
+disable rhsmcertd.service
