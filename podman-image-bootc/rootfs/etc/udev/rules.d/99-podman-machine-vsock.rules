@@ -1,0 +1,1 @@
+KERNEL=="vsock", SYMLINK+="virtio-ports/vsock", TAG+="systemd", ENV{SYSTEMD_ALIAS}="/dev/virtio-ports/vsock"

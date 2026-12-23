@@ -11,15 +11,15 @@ declare -A ARCH_TO_IMAGE_ARCH=(
 )
 
 # Map architectures to their supported disk image platforms
-# Note: WSL is built separately (not via custom-coreos-disk-images)
+# Note: WSL is built separately (not via bootc-image-builder)
 # applehv is only supported on Apple Silicon Macs (aarch64)
 declare -A ARCH_TO_PLATFORMS=(
     ["x86_64"]="hyperv qemu wsl"
     ["aarch64"]="applehv hyperv qemu wsl"
 )
 
-# Platforms that are built via custom-coreos-disk-images (excludes WSL)
-declare -A ARCH_TO_COREOS_PLATFORMS=(
+# VM platforms built via bootc-image-builder (excludes WSL)
+declare -A ARCH_TO_VM_PLATFORMS=(
     ["x86_64"]="hyperv qemu"
     ["aarch64"]="applehv hyperv qemu"
 )
@@ -77,11 +77,17 @@ FULL_IMAGE_NAME="${REPO}/${OCI_NAME}:${OCI_VERSION}"
 
 export FULL_IMAGE_NAME_ARCH="$FULL_IMAGE_NAME-${ARCH_TO_IMAGE_ARCH[$CPU_ARCH]}"
 
-# For released images we want the stable stream but for early testing in CI let's use the next stream.
-FCOS_STREAM="${FCOS_STREAM:-stable}"
-if [[ "$GITHUB_REF_NAME" == "main" || "$GITHUB_BASE_REF" == "main" ]]; then
-  FCOS_STREAM="next"
-fi
+# Fedora bootc base (pin major; override with BOOTC_FEDORA=N).
+BOOTC_FEDORA="${BOOTC_FEDORA:-45}"
+BOOTC_BASE_IMAGE="${BOOTC_BASE_IMAGE:-quay.io/fedora/fedora-bootc:${BOOTC_FEDORA}}"
+export BOOTC_BASE_IMAGE
 
-FCOS_BASE_IMAGE="quay.io/fedora/fedora-coreos:$FCOS_STREAM"
-export FCOS_BASE_IMAGE
+BOOTC_IMAGE_BUILDER="${BOOTC_IMAGE_BUILDER:-quay.io/centos-bootc/bootc-image-builder:latest}"
+export BOOTC_IMAGE_BUILDER
+
+# Map machine platform → bib --type (hyperv: bib emits vhd, we convert to vhdx).
+declare -A PLATFORM_TO_BIB_TYPE=(
+    ["applehv"]="raw"
+    ["hyperv"]="vhd"
+    ["qemu"]="qcow2"
+)

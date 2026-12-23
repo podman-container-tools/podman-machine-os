@@ -1,0 +1,18 @@
+[Unit]
+Description=Remove Ignition first-boot stamp after successful apply
+Documentation=https://github.com/coreos/ignition/pull/2371
+# Stamp gates Ignition via GRUB $ignition_firstboot; do not use a durable karg.
+# Do not Requires=ignition-complete.target (initrd-only); that would leave the stamp.
+ConditionKernelCommandLine=ignition.firstboot
+ConditionPathExists=!/run/ostree-live
+ConditionPathExists=/boot/ignition.firstboot
+RequiresMountsFor=/boot
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+MountFlags=slave
+ExecStart=/bin/bash -c 'mount -o remount,rw /boot && rm -rf /boot/ignition && rm -f /boot/ignition.firstboot'
+
+[Install]
+WantedBy=basic.target

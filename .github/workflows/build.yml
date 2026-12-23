@@ -6,13 +6,16 @@ on:
 permissions: {}
 
 env:
+  # Release client when PODMAN_CLIENT_PR is empty; Windows MSI still used for provider setup.
   PODMAN_INSTALL_VERSION: v6.2.1
+  # Temporary: build host podman from this PR for bootc machine-os cutover validation.
+  PODMAN_CLIENT_PR: "30582"
 
 jobs:
   build:
     name: "Image Build ${{ matrix.os.arch }}"
     runs-on: ${{ matrix.os.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -32,7 +35,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          submodules: recursive # this repo uses a submodule
       - name: Build images
         run: |
           ./build.sh
@@ -86,7 +88,7 @@ jobs:
     needs: build
     name: "Validate linux ${{ matrix.os.arch }}"
     runs-on: ${{ matrix.os.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -105,6 +107,14 @@ jobs:
         run: sudo sed -i '/azure/d' /etc/apt/apt-mirrors.txt
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - name: Checkout podman client PR
+        if: env.PODMAN_CLIENT_PR != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: podman-container-tools/podman
+          ref: refs/pull/${{ env.PODMAN_CLIENT_PR }}/head
+          path: podman
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -140,11 +150,17 @@ jobs:
 
       - name: Install podman
         run: |
-          curl --fail -L \
-             https://github.com/containers/podman/releases/download/$PODMAN_INSTALL_VERSION/podman-remote-static-linux_${{ matrix.os.goarch }}.tar.gz |
-          tar -xvz
-
-          mv bin/podman-remote-static-linux_${{ matrix.os.goarch }} bin/podman-remote
+          mkdir -p bin
+          if [ -n "${PODMAN_CLIENT_PR}" ]; then
+            make -C podman podman-remote
+            cp podman/bin/podman-remote bin/podman-remote
+          else
+            curl --fail -L \
+               https://github.com/containers/podman/releases/download/$PODMAN_INSTALL_VERSION/podman-remote-static-linux_${{ matrix.os.goarch }}.tar.gz |
+            tar -xvz
+            mv bin/podman-remote-static-linux_${{ matrix.os.goarch }} bin/podman-remote
+          fi
+          ./bin/podman-remote --version
 
       - name: build ginkgo
         run: |
@@ -163,7 +179,7 @@ jobs:
     needs: build
     name: Validate windows ${{ matrix.provider.name }}
     runs-on: windows-2025-vs2026
-    timeout-minutes: 20
+    timeout-minutes: 40
     permissions: {}
     strategy:
       fail-fast: false
@@ -189,6 +205,15 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Checkout podman client PR
+        if: env.PODMAN_CLIENT_PR != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: podman-container-tools/podman
+          ref: refs/pull/${{ env.PODMAN_CLIENT_PR }}/head
+          path: podman
+          persist-credentials: false
+
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
@@ -198,6 +223,16 @@ jobs:
       - name: install podman
         shell: pwsh
         run: hack\ci\windows_setup.ps1
+
+      - name: Build podman client from PR
+        if: env.PODMAN_CLIENT_PR != ''
+        shell: pwsh
+        run: |
+          Set-Location podman
+          .\winmake.ps1 podman-remote
+          # PR binary looks for helpers in $BINDIR (next to podman.exe), not MSI paths.
+          .\winmake.ps1 win-gvproxy
+          .\bin\windows\podman.exe --version
 
       - name: Download image artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -230,6 +265,15 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Checkout podman client PR
+        if: env.PODMAN_CLIENT_PR != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: podman-container-tools/podman
+          ref: refs/pull/${{ env.PODMAN_CLIENT_PR }}/head
+          path: podman
+          persist-credentials: false
+
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version: 'stable'
@@ -240,7 +284,9 @@ jobs:
 
       - name: Install Dependencies
         run: |
-          git clone --depth 1 --branch ${PODMAN_INSTALL_VERSION} https://github.com/podman-container-tools/podman.git
+          if [ -z "${PODMAN_CLIENT_PR}" ]; then
+            git clone --depth 1 --branch ${PODMAN_INSTALL_VERSION} https://github.com/podman-container-tools/podman.git
+          fi
           make -C podman podman-remote
           ./podman/bin/darwin/podman --version
           mkdir bin
